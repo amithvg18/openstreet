@@ -5,6 +5,13 @@ import { calculateDistance } from '@/lib/distance';
 // Force dynamic rendering for this API route
 export const dynamic = 'force-dynamic';
 
+// Store ambulance journey states in memory (in production, use Redis or database)
+const ambulanceJourneyStates = new Map<string, {
+  previousLights: Set<string>; // Lights that were previously in 1km radius
+  passedLights: Set<string>;   // Lights that ambulance has passed through
+  emergencyLights: Set<string>; // Lights currently in emergency mode for this ambulance
+}>();
+
 // Check if ambulance is near any traffic lights (within proximity radius)
 async function checkTrafficLightProximity(lat: number, lng: number) {
   try {
@@ -25,18 +32,20 @@ async function checkTrafficLightProximity(lat: number, lng: number) {
 
     // Check proximity to each traffic light (1km radius = 1000 meters)
     const proximityThreshold = 1000; // 1 kilometer
+    const passedThreshold = 50; // 50 meters - consider passed through
     
-    return trafficLights.filter(light => {
+    return trafficLights.map(light => {
       const distance = calculateDistance(
         { latitude: lat, longitude: lng },
         { latitude: parseFloat(light.latitude), longitude: parseFloat(light.longitude) }
       );
       
-      if (distance <= proximityThreshold) {
-        console.log(`🚨 Ambulance within ${distance.toFixed(0)}m of ${light.name} (${light.esp32_id})`);
-        return true;
-      }
-      return false;
+      return {
+        ...light,
+        distance,
+        isWithin1km: distance <= proximityThreshold,
+        hasPassed: distance <= passedThreshold
+      };
     });
   } catch (error) {
     console.error('Error checking traffic light proximity:', error);
@@ -82,6 +91,17 @@ export async function POST(request: Request) {
     // For test ambulance, use specific ID
     const ambulanceId = vehicle_number === 'KA-01-EM-1234' ? 'test-amb-001' : vehicle_number;
 
+    // Initialize journey state if not exists
+    if (!ambulanceJourneyStates.has(ambulanceId)) {
+      ambulanceJourneyStates.set(ambulanceId, {
+        previousLights: new Set(),
+        passedLights: new Set(),
+        emergencyLights: new Set()
+      });
+    }
+
+    const journeyState = ambulanceJourneyStates.get(ambulanceId)!;
+
     // Prepare ambulance data for WebSocket broadcast
     const ambulanceData = {
       id: ambulanceId,
@@ -93,17 +113,34 @@ export async function POST(request: Request) {
       timestamp: new Date().toISOString()
     };
 
-    // Check proximity to traffic lights
-    const nearbyLights = await checkTrafficLightProximity(
+    // Check proximity to all traffic lights
+    const lightStates = await checkTrafficLightProximity(
       parseFloat(latitude),
       parseFloat(longitude)
     );
 
-    if (nearbyLights.length > 0) {
-      console.log(`🚨 Ambulance ${vehicle_number} is within 1km of ${nearbyLights.length} traffic light(s)`);
-      
-      // Send green signal commands to nearby lights and update database
-      for (const light of nearbyLights) {
+    const currentNearbyLights = new Set(
+      lightStates.filter(light => light.isWithin1km).map(light => light.id)
+    );
+
+    const currentPassedLights = lightStates.filter(light => light.hasPassed);
+
+    console.log(`🚨 Ambulance ${vehicle_number} analysis:`);
+    console.log(`- Within 1km of lights: ${Array.from(currentNearbyLights).join(', ')}`);
+    console.log(`- Passed through lights: ${currentPassedLights.map(l => l.id).join(', ')}`);
+
+    // Process traffic light state changes
+    for (const light of lightStates) {
+      const lightId = light.id;
+      const wasNearby = journeyState.previousLights.has(lightId);
+      const isNearby = light.isWithin1km;
+      const hasPassed = light.hasPassed;
+      const wasInEmergency = journeyState.emergencyLights.has(lightId);
+
+      // SCENARIO 1: Entering 1km radius - Set to GREEN (Emergency)
+      if (!wasNearby && isNearby && !journeyState.passedLights.has(lightId)) {
+        console.log(`🟢 ENTERING 1km radius of ${light.name} - Setting to GREEN/EMERGENCY`);
+        
         try {
           // Update traffic light state to EMERGENCY in database
           const { error: updateError } = await supabaseServer
@@ -112,7 +149,7 @@ export async function POST(request: Request) {
               current_state: 'EMERGENCY',
               last_update: new Date().toISOString()
             })
-            .eq('id', light.id);
+            .eq('id', lightId);
 
           if (updateError) {
             console.error(`Error updating traffic light ${light.esp32_id}:`, updateError);
@@ -124,15 +161,88 @@ export async function POST(request: Request) {
           const command = `GREEN:${light.esp32_id}`;
           if (global.sendToESP32) {
             await global.sendToESP32(command);
-            console.log(`📡 Sent command to ESP32: ${command}`);
-          } else {
-            console.log(`Would send command to ESP32: ${command} (ESP32 not connected)`);
+            console.log(`📡 Sent GREEN command to ESP32: ${command}`);
           }
+
+          journeyState.emergencyLights.add(lightId);
         } catch (error) {
-          console.error('Error processing traffic light:', error);
+          console.error('Error setting traffic light to emergency:', error);
+        }
+      }
+
+      // SCENARIO 2: Passed through traffic light - Return to NORMAL
+      if (hasPassed && !journeyState.passedLights.has(lightId)) {
+        console.log(`🔴 PASSED THROUGH ${light.name} - Returning to NORMAL behavior`);
+        
+        try {
+          // Update traffic light state to NORMAL in database
+          const { error: updateError } = await supabaseServer
+            .from('traffic_lights')
+            .update({ 
+              current_state: 'NORMAL',
+              last_update: new Date().toISOString()
+            })
+            .eq('id', lightId);
+
+          if (updateError) {
+            console.error(`Error updating traffic light ${light.esp32_id}:`, updateError);
+          } else {
+            console.log(`✅ Updated traffic light ${light.esp32_id} to NORMAL state`);
+          }
+
+          // Send ESP32 command to return to normal
+          const command = `NORMAL:${light.esp32_id}`;
+          if (global.sendToESP32) {
+            await global.sendToESP32(command);
+            console.log(`📡 Sent NORMAL command to ESP32: ${command}`);
+          }
+
+          journeyState.passedLights.add(lightId);
+          journeyState.emergencyLights.delete(lightId);
+        } catch (error) {
+          console.error('Error returning traffic light to normal:', error);
+        }
+      }
+
+      // SCENARIO 3: Exited 1km radius without passing through - Return to NORMAL
+      if (wasNearby && !isNearby && !journeyState.passedLights.has(lightId) && wasInEmergency) {
+        console.log(`🟡 EXITED 1km radius of ${light.name} without passing - Returning to NORMAL`);
+        
+        try {
+          // Update traffic light state to NORMAL in database
+          const { error: updateError } = await supabaseServer
+            .from('traffic_lights')
+            .update({ 
+              current_state: 'NORMAL',
+              last_update: new Date().toISOString()
+            })
+            .eq('id', lightId);
+
+          if (updateError) {
+            console.error(`Error updating traffic light ${light.esp32_id}:`, updateError);
+          } else {
+            console.log(`✅ Updated traffic light ${light.esp32_id} to NORMAL state`);
+          }
+
+          // Send ESP32 command to return to normal
+          const command = `NORMAL:${light.esp32_id}`;
+          if (global.sendToESP32) {
+            await global.sendToESP32(command);
+            console.log(`📡 Sent NORMAL command to ESP32: ${command}`);
+          }
+
+          journeyState.emergencyLights.delete(lightId);
+        } catch (error) {
+          console.error('Error returning traffic light to normal:', error);
         }
       }
     }
+
+    // Update journey state
+    journeyState.previousLights = currentNearbyLights;
+
+    // Get currently affected lights for response
+    const nearbyLights = lightStates.filter(light => light.isWithin1km);
 
     // Broadcast real-time update to all connected WebSocket clients
     const updateMessage = {
@@ -147,11 +257,8 @@ export async function POST(request: Request) {
         id: light.id,
         esp32_id: light.esp32_id,
         name: light.name,
-        distance: calculateDistance(
-          { latitude: parseFloat(latitude), longitude: parseFloat(longitude) },
-          { latitude: parseFloat(light.latitude), longitude: parseFloat(light.longitude) }
-        ),
-        state: 'EMERGENCY'
+        distance: light.distance,
+        state: journeyState.emergencyLights.has(light.id) ? 'EMERGENCY' : 'NORMAL'
       })),
       data: ambulanceData
     };
@@ -205,7 +312,11 @@ export async function POST(request: Request) {
       success: true,
       message: 'Location updated successfully',
       ambulance: ambulanceData,
-      nearby_lights: nearbyLights
+      nearby_lights: nearbyLights,
+      journey_state: {
+        lights_in_emergency: Array.from(journeyState.emergencyLights),
+        lights_passed: Array.from(journeyState.passedLights)
+      }
     });
 
   } catch (error) {

@@ -470,10 +470,38 @@ console.log('');
 async function initializeSimulation() {
   console.log('🚀 Initializing simulation...');
   
-  // First, fetch traffic lights from database (with fallback)
+  // First, initialize all traffic lights to normal/red state
+  console.log('🔴 Setting all traffic lights to NORMAL/RED state...');
+  try {
+    const initResponse = await fetch('http://localhost:3000/api/traffic-lights', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        action: 'initialize_normal'
+      })
+    });
+
+    if (initResponse.ok) {
+      const initData = await initResponse.json();
+      console.log(`   ✅ ${initData.updated_lights} traffic lights set to NORMAL/RED state`);
+    } else {
+      console.log('   ⚠️ Failed to initialize traffic lights, continuing...');
+    }
+  } catch (error) {
+    console.log('   ⚠️ Error initializing traffic lights:', error.message);
+  }
+  
+  // Then, fetch traffic lights from database (with fallback)
   await fetchTrafficLights();
   
   console.log(`✅ Simulation initialized with ${TRAFFIC_LIGHTS.length} traffic lights`);
+  console.log('');
+  console.log('🚦 TRAFFIC LIGHT LIFECYCLE:');
+  console.log('   1. 🔴 Journey Start: All lights are RED (normal operation)');
+  console.log('   2. 🟢 Within 1km: Light turns GREEN (emergency mode)');
+  console.log('   3. 🔴 After passing: Light returns to NORMAL behavior');
   console.log('');
   console.log('Press Ctrl+C to stop\n');
   
