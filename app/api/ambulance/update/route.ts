@@ -1,22 +1,47 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase-server';
 import { calculateDistance } from '@/lib/distance';
-import { MOCK_TRAFFIC_LIGHTS } from '@/lib/mock-data';
 
 // Force dynamic rendering for this API route
 export const dynamic = 'force-dynamic';
 
-// Check if ambulance is near any traffic lights (within 200 meters)
-function checkTrafficLightProximity(lat: number, lng: number) {
-  const proximityThreshold = 200; // 200 meters
-  
-  return MOCK_TRAFFIC_LIGHTS.filter(light => {
-    const distance = calculateDistance(
-      { latitude: lat, longitude: lng },
-      { latitude: light.latitude, longitude: light.longitude }
-    );
-    return distance <= proximityThreshold;
-  });
+// Check if ambulance is near any traffic lights (within proximity radius)
+async function checkTrafficLightProximity(lat: number, lng: number) {
+  try {
+    // Fetch traffic lights from database
+    const { data: trafficLights, error } = await supabaseServer
+      .from('traffic_lights')
+      .select('*');
+
+    if (error) {
+      console.error('Error fetching traffic lights:', error);
+      return [];
+    }
+
+    if (!trafficLights || trafficLights.length === 0) {
+      console.warn('No traffic lights found in database');
+      return [];
+    }
+
+    // Check proximity to each traffic light (1km radius = 1000 meters)
+    const proximityThreshold = 1000; // 1 kilometer
+    
+    return trafficLights.filter(light => {
+      const distance = calculateDistance(
+        { latitude: lat, longitude: lng },
+        { latitude: parseFloat(light.latitude), longitude: parseFloat(light.longitude) }
+      );
+      
+      if (distance <= proximityThreshold) {
+        console.log(`🚨 Ambulance within ${distance.toFixed(0)}m of ${light.name} (${light.esp32_id})`);
+        return true;
+      }
+      return false;
+    });
+  } catch (error) {
+    console.error('Error checking traffic light proximity:', error);
+    return [];
+  }
 }
 
 // Type declarations for global functions
@@ -69,26 +94,42 @@ export async function POST(request: Request) {
     };
 
     // Check proximity to traffic lights
-    const nearbyLights = checkTrafficLightProximity(
+    const nearbyLights = await checkTrafficLightProximity(
       parseFloat(latitude),
       parseFloat(longitude)
     );
 
     if (nearbyLights.length > 0) {
-      console.log(`Ambulance ${vehicle_number} is near ${nearbyLights.length} traffic light(s)`);
+      console.log(`🚨 Ambulance ${vehicle_number} is within 1km of ${nearbyLights.length} traffic light(s)`);
       
-      // Send green signal commands to nearby lights
+      // Send green signal commands to nearby lights and update database
       for (const light of nearbyLights) {
         try {
-          const command = `GREEN:${light.id}`;
+          // Update traffic light state to EMERGENCY in database
+          const { error: updateError } = await supabaseServer
+            .from('traffic_lights')
+            .update({ 
+              current_state: 'EMERGENCY',
+              last_update: new Date().toISOString()
+            })
+            .eq('id', light.id);
+
+          if (updateError) {
+            console.error(`Error updating traffic light ${light.esp32_id}:`, updateError);
+          } else {
+            console.log(`✅ Updated traffic light ${light.esp32_id} to EMERGENCY state`);
+          }
+
+          // Send ESP32 command
+          const command = `GREEN:${light.esp32_id}`;
           if (global.sendToESP32) {
             await global.sendToESP32(command);
-            console.log(`Sent command to ESP32: ${command}`);
+            console.log(`📡 Sent command to ESP32: ${command}`);
           } else {
             console.log(`Would send command to ESP32: ${command} (ESP32 not connected)`);
           }
         } catch (error) {
-          console.error('Error sending ESP32 command:', error);
+          console.error('Error processing traffic light:', error);
         }
       }
     }
@@ -102,6 +143,16 @@ export async function POST(request: Request) {
       speed: speed ? parseFloat(speed) : null,
       status: 'active',
       timestamp: new Date().toISOString(),
+      nearby_lights: nearbyLights.map(light => ({
+        id: light.id,
+        esp32_id: light.esp32_id,
+        name: light.name,
+        distance: calculateDistance(
+          { latitude: parseFloat(latitude), longitude: parseFloat(longitude) },
+          { latitude: parseFloat(light.latitude), longitude: parseFloat(light.longitude) }
+        ),
+        state: 'EMERGENCY'
+      })),
       data: ambulanceData
     };
     

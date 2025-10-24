@@ -1,45 +1,50 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase-server';
-import { MOCK_TRAFFIC_LIGHTS } from '@/lib/mock-data';
 
 // Force dynamic rendering for this API route
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    // For demo purposes, use mock data if database fails
-    try {
-      const { data, error } = await supabaseServer
-        .from('traffic_lights')
-        .select('*')
-        .order('created_at', { ascending: true });
+    console.log('🚦 Fetching traffic lights from database...');
+    
+    const { data, error } = await supabaseServer
+      .from('traffic_lights')
+      .select('*')
+      .order('created_at', { ascending: true });
 
-      if (error) {
-        console.error('Database error, using mock data:', error);
-        throw error;
-      }
-
-      return NextResponse.json({ traffic_lights: data || [] });
-    } catch (dbError) {
-      // If database fails, return mock data
-      console.log('Using mock traffic lights data');
-      const mockData = MOCK_TRAFFIC_LIGHTS.map(light => ({
-        id: light.id,
-        name: light.name,
-        latitude: light.latitude,
-        longitude: light.longitude,
-        esp32_id: light.esp32_id,
-        current_state: light.current_state,
-        proximity_radius: light.proximity_radius,
-        created_at: new Date().toISOString()
-      }));
-      
-      return NextResponse.json({ traffic_lights: mockData });
+    if (error) {
+      console.error('❌ Database error fetching traffic lights:', error);
+      return NextResponse.json(
+        { 
+          error: 'Failed to fetch traffic lights from database',
+          details: error.message 
+        },
+        { status: 500 }
+      );
     }
+
+    if (!data || data.length === 0) {
+      console.warn('⚠️ No traffic lights found in database');
+      return NextResponse.json(
+        { 
+          error: 'No traffic lights found in database',
+          details: 'The traffic_lights table is empty' 
+        },
+        { status: 404 }
+      );
+    }
+
+    console.log(`✅ Successfully fetched ${data.length} traffic lights from database`);
+    return NextResponse.json({ traffic_lights: data });
+
   } catch (error) {
-    console.error('Error:', error);
+    console.error('❌ Unexpected error fetching traffic lights:', error);
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { 
+        error: 'Internal server error',
+        details: error instanceof Error ? error.message : 'Unknown error'
+      },
       { status: 500 }
     );
   }
