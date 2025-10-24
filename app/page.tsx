@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase-client';
 import { Ambulance } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { TrafficLightUI } from '@/components/ui/traffic-light';
 import { useToast } from '@/hooks/use-toast';
 import { Activity, Map as MapIcon, Settings, Wifi, WifiOff } from 'lucide-react';
 
@@ -337,7 +338,7 @@ export default function HomePage() {
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
           
           {/* Map Section */}
-          <div className="xl:col-span-2">
+          <div className="xl:col-span-2 space-y-6">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -348,6 +349,41 @@ export default function HomePage() {
               <CardContent>
                 <div className="w-full h-[600px] border rounded-lg overflow-hidden relative">
                   <MapView trafficLights={trafficLights} />
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Traffic Light Controls Section */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  🚦 Traffic Light Status Display
+                  <Badge variant="outline">{trafficLights.length}</Badge>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-3 gap-4 justify-items-center">
+                  {trafficLights.map((light) => {
+                    // Check if this light has an emergency alert
+                    const emergencyAlert = emergencyAlerts.find(alert => 
+                      alert.nearby_lights.some(nearbyLight => nearbyLight.id === light.id)
+                    );
+                    const isEmergency = emergencyAlert !== undefined;
+                    const ambulanceInfo = emergencyAlert?.nearby_lights.find(l => l.id === light.id);
+
+                    return (
+                      <TrafficLightUI
+                        key={light.id}
+                        id={light.id}
+                        name={light.name}
+                        esp32_id={light.esp32_id}
+                        current_state={isEmergency ? 'green' : light.current_state}
+                        isEmergency={isEmergency}
+                        ambulanceDistance={ambulanceInfo?.distance}
+                        vehicleNumber={emergencyAlert?.vehicle_number}
+                      />
+                    );
+                  })}
                 </div>
               </CardContent>
             </Card>
