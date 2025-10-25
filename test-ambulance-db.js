@@ -62,67 +62,55 @@ function fetch(url, options = {}) {
   });
 }
 
-// Two test ambulances starting 2km away from traffic lights - will trigger 1km alerts
+// Two test ambulances starting ~2km away from the new traffic light coordinate
+// New traffic light coordinate: 9.683927097375623, 76.61093171117068
 const AMBULANCES = [
   {
     vehicle_number: 'KA-01-EM-1234',
-    currentPosition: { lat: 12.9500, lng: 77.5800 }, // Starting 2km away from traffic lights
-    targetIndex: 0, // Index of target waypoint
-    interpolationProgress: 0, // Progress between current and target (0-1)
+    currentPosition: { lat: 9.701927097375623, lng: 76.62893171117068 }, // ~2km NE of signal
+    targetIndex: 0,
+    interpolationProgress: 0,
     route: [
-      // Route 1: Starts 2km away, approaches all traffic lights (will trigger 1km alerts)
-      { lat: 12.9500, lng: 77.5800 }, // Start: ~2km from MG Road Signal
-      { lat: 12.9520, lng: 77.5820 }, // Moving closer (1.8km away)
-      { lat: 12.9540, lng: 77.5840 }, // Getting closer (1.6km away)
-      { lat: 12.9560, lng: 77.5860 }, // Even closer (1.4km away)
-      { lat: 12.9580, lng: 77.5880 }, // Within 1.2km - getting close
-      { lat: 12.9600, lng: 77.5900 }, // Within 1km - 🚨 ALERT SHOULD TRIGGER HERE!
-      { lat: 12.9620, lng: 77.5920 }, // Getting closer (800m)
-      { lat: 12.9640, lng: 77.5935 }, // Very close (500m)
-      { lat: 12.9660, lng: 77.5941 }, // Almost there (300m)
-      { lat: 12.9680, lng: 77.5943 }, // Nearly at signal (200m)
-      { lat: 12.9700, lng: 77.5945 }, // Approaching (100m)
-      { lat: 12.9716, lng: 77.5946 }, // 🚦 AT MG Road Signal (12.97160000, 77.59460000)
-      { lat: 12.9718, lng: 77.5960 }, // Moving toward Brigade Road
-      { lat: 12.9719, lng: 77.6000 }, // Halfway to Brigade Road
-      { lat: 12.9719, lng: 77.6040 }, // Approaching Brigade Road
-      { lat: 12.9719, lng: 77.6068 }, // 🚦 AT Brigade Road Signal (12.97190000, 77.60680000)
-      { lat: 12.9710, lng: 77.6080 }, // Moving toward Residency Road
-      { lat: 12.9703, lng: 77.6090 }, // Approaching Residency Road
-      { lat: 12.9697, lng: 77.6099 }, // 🚦 AT Residency Road Signal (12.96970000, 77.60990000)
-      { lat: 12.9690, lng: 77.6110 }, // Moving away from signals
-      { lat: 12.9680, lng: 77.6120 }, // Further away (1.5km from nearest signal)
-      { lat: 12.9670, lng: 77.6130 }, // End: 2km away again
+      // Route 1: Approaches the signal from NE -> passes through -> moves away
+      { lat: 9.701927097375623, lng: 76.62893171117068 }, // Start (~2.0 km)
+      { lat: 9.699927097375623, lng: 76.62693171117068 }, // ~1.8 km
+      { lat: 9.697927097375623, lng: 76.62493171117068 }, // ~1.6 km
+      { lat: 9.695927097375623, lng: 76.62293171117068 }, // ~1.4 km
+      { lat: 9.693927097375623, lng: 76.62093171117068 }, // ~1.2 km
+      { lat: 9.691927097375623, lng: 76.61893171117068 }, // ~1.0 km -> ALERT SHOULD TRIGGER
+      { lat: 9.690127097375623, lng: 76.61713171117068 }, // ~800 m
+      { lat: 9.688427097375623, lng: 76.61543171117068 }, // ~500 m
+      { lat: 9.687127097375623, lng: 76.61413171117068 }, // ~300 m
+      { lat: 9.686127097375623, lng: 76.61313171117068 }, // ~200 m
+      { lat: 9.685227097375623, lng: 76.61223171117068 }, // ~100 m
+      { lat: 9.683927097375623, lng: 76.61093171117068 }, // 🚦 SIGNAL POINT (target)
+      { lat: 9.682627097375623, lng: 76.60963171117068 }, // moving past signal
+      { lat: 9.681327097375623, lng: 76.60833171117068 },
+      { lat: 9.679927097375623, lng: 76.60693171117068 },
+      { lat: 9.678927097375623, lng: 76.60593171117068 }, // moving away (~1.8-2.0 km)
     ]
   },
   {
     vehicle_number: 'KA-01-EM-5678',
-    currentPosition: { lat: 12.9900, lng: 77.6300 }, // Starting 2km away from traffic lights
+    currentPosition: { lat: 9.665927097375623, lng: 76.59293171117068 }, // ~2km SW of signal
     targetIndex: 0,
     interpolationProgress: 0,
     route: [
-      // Route 2: Starts 2km north-east, approaches signals from different direction
-      { lat: 12.9900, lng: 77.6300 }, // Start: ~2km from Residency Road Signal
-      { lat: 12.9880, lng: 77.6280 }, // Moving closer (1.8km away)
-      { lat: 12.9860, lng: 77.6260 }, // Getting closer (1.6km away)
-      { lat: 12.9840, lng: 77.6240 }, // Even closer (1.4km away)
-      { lat: 12.9820, lng: 77.6220 }, // Within 1.2km - getting close
-      { lat: 12.9800, lng: 77.6200 }, // Within 1km - � ALERT SHOULD TRIGGER HERE!
-      { lat: 12.9780, lng: 77.6180 }, // Getting closer (800m)
-      { lat: 12.9760, lng: 77.6160 }, // Very close (500m)
-      { lat: 12.9740, lng: 77.6140 }, // Almost there (300m)
-      { lat: 12.9720, lng: 77.6120 }, // Nearly at signal (200m)
-      { lat: 12.9705, lng: 77.6105 }, // Approaching (100m)
-      { lat: 12.9697, lng: 77.6099 }, // 🚦 AT Residency Road Signal (12.96970000, 77.60990000)
-      { lat: 12.9710, lng: 77.6080 }, // Moving toward Brigade Road
-      { lat: 12.9715, lng: 77.6075 }, // Approaching Brigade Road
-      { lat: 12.9719, lng: 77.6068 }, // 🚦 AT Brigade Road Signal (12.97190000, 77.60680000)
-      { lat: 12.9718, lng: 77.6000 }, // Moving toward MG Road
-      { lat: 12.9717, lng: 77.5970 }, // Approaching MG Road
-      { lat: 12.9716, lng: 77.5946 }, // 🚦 AT MG Road Signal (12.97160000, 77.59460000)
-      { lat: 12.9720, lng: 77.5920 }, // Moving away from signals
-      { lat: 12.9730, lng: 77.5900 }, // Further away (1.5km from nearest signal)
-      { lat: 12.9750, lng: 77.5850 }, // End: 2km away again
+      // Route 2: Approaches same signal from SW -> passes through -> continues NE
+      { lat: 9.665927097375623, lng: 76.59293171117068 }, // Start (~2.0 km)
+      { lat: 9.668127097375623, lng: 76.59473171117068 }, // ~1.8 km
+      { lat: 9.670527097375623, lng: 76.59653171117068 }, // ~1.6 km
+      { lat: 9.672727097375623, lng: 76.59863171117068 }, // ~1.4 km
+      { lat: 9.675227097375623, lng: 76.60073171117068 }, // ~1.2 km
+      { lat: 9.677227097375623, lng: 76.60253171117068 }, // ~1.0 km -> ALERT SHOULD TRIGGER
+      { lat: 9.679127097375623, lng: 76.60433171117068 }, // ~800 m
+      { lat: 9.680927097375623, lng: 76.60593171117068 }, // ~500 m
+      { lat: 9.682427097375623, lng: 76.60743171117068 }, // ~300 m
+      { lat: 9.683327097375623, lng: 76.60903171117068 }, // ~150 m
+      { lat: 9.683927097375623, lng: 76.61093171117068 }, // 🚦 SIGNAL POINT (target)
+      { lat: 9.684927097375623, lng: 76.61273171117068 }, // move past
+      { lat: 9.686227097375623, lng: 76.61443171117068 },
+      { lat: 9.688127097375623, lng: 76.61623171117068 }, // moving away (~1.8-2.0 km)
     ]
   }
 ];

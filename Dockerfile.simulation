@@ -1,0 +1,14 @@
+# Dockerfile for ambulance simulation
+FROM node:18-alpine
+
+WORKDIR /app
+
+# Install dependencies
+COPY package.json package-lock.json* ./
+RUN npm ci --only=production
+
+# Copy source code
+COPY . .
+
+# Wait for the frontend to be ready before starting simulation
+CMD ["sh", "-c", "sleep 10 && node test-ambulance-db.js"]
