@@ -21,6 +21,9 @@ export function TrafficLightUI({
   ambulanceDistance,
   vehicleNumber
 }: TrafficLightProps) {
+  // Debug: Log component props on every render
+  console.log(`🎨 TrafficLightUI render - ID: ${id}, ESP32: ${esp32_id}, Name: ${name}, State: ${current_state}`);
+  
   // Determine the light color based on state
   const getLightColor = () => {
     if (isEmergency) return 'bg-green-500';
@@ -107,13 +110,14 @@ export function TrafficLightUI({
         <Badge 
           variant={isEmergency ? "destructive" : "secondary"} 
           className={`text-xs font-mono ${isEmergency ? 'bg-green-600 text-white animate-pulse' : ''}`}
+          title={`Full ID: ${id}`}
         >
           {esp32_id}
         </Badge>
 
         {/* Traffic Light Name */}
         <div className="text-center">
-          <p className="text-xs font-semibold text-gray-700 leading-tight mb-1">
+          <p className="text-xs font-semibold text-gray-700 leading-tight mb-1" title={`ID: ${id}`}>
             {name}
           </p>
           <p className={`text-xs font-medium ${

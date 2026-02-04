@@ -7,10 +7,12 @@ const dev = process.env.NODE_ENV !== 'production';
 const hostname = 'localhost';
 const port = 3000;
 
+console.log(`🚀 Starting Next.js on ${hostname}:${port}`);
 const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();
 
 app.prepare().then(() => {
+  console.log('✅ Next.js app prepared successfully');
   const server = createServer(async (req, res) => {
     try {
       const parsedUrl = parse(req.url, true);
@@ -161,8 +163,14 @@ app.prepare().then(() => {
   });
 
   server.listen(port, (err) => {
-    if (err) throw err;
+    if (err) {
+      console.error('❌ Error binding to port:', err);
+      throw err;
+    }
     console.log(`> Ready on http://${hostname}:${port}`);
     console.log(`> WebSocket server ready on ws://${hostname}:${port}/ws`);
   });
+}).catch((err) => {
+  console.error('❌ Failed to prepare app:', err);
+  process.exit(1);
 });

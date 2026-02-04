@@ -50,7 +50,6 @@ export default function HomePage() {
     activeAmbulances: 0,
     lightsControlled: 0
   });
-    });
   const { toast } = useToast();
 
   // Function to calculate distance between two coordinates

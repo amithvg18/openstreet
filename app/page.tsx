@@ -9,6 +9,10 @@ import { Badge } from '@/components/ui/badge';
 import { TrafficLightUI } from '@/components/ui/traffic-light';
 import { useToast } from '@/hooks/use-toast';
 import { Activity, Map as MapIcon, Settings, Wifi, WifiOff } from 'lucide-react';
+import StatisticsPanel from '@/components/dashboard/StatisticsPanel';
+import ActivityFeed from '@/components/dashboard/ActivityFeed';
+import WebSocketStatus from '@/components/dashboard/WebSocketStatus';
+import UserMenu from '@/components/dashboard/UserMenu';
 
 const MapView = dynamic(
   () => import('@/components/map/MapView').then(mod => mod.MapView),
@@ -30,6 +34,14 @@ export default function HomePage() {
   const [trafficLights, setTrafficLights] = useState<TrafficLight[]>([]);
   const [connectedESP32s, setConnectedESP32s] = useState<string[]>([]);
   const [ws, setWs] = useState<WebSocket | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [activities, setActivities] = useState<Array<{
+    id: string;
+    type: 'ambulance_update' | 'light_change' | 'emergency_alert' | 'esp32_connected' | 'esp32_disconnected';
+    message: string;
+    timestamp: string;
+    severity?: 'info' | 'warning' | 'critical';
+  }>>([]);
   const [emergencyAlerts, setEmergencyAlerts] = useState<{
     ambulance_id: string;
     vehicle_number: string;
@@ -49,6 +61,20 @@ export default function HomePage() {
     lightsControlled: 0
   });
   const { toast } = useToast();
+
+  // Helper function to add activity
+  const addActivity = (type: any, message: string, severity?: 'info' | 'warning' | 'critical') => {
+    setActivities(prev => [
+      {
+        id: `${Date.now()}-${Math.random()}`,
+        type,
+        message,
+        timestamp: new Date().toISOString(),
+        severity
+      },
+      ...prev.slice(0, 49) // Keep last 50 activities
+    ]);
+  };
 
   // Function to calculate distance between two coordinates
   const calculateDistance = (coord1: { latitude: number; longitude: number }, coord2: { latitude: number; longitude: number }) => {
@@ -142,11 +168,12 @@ export default function HomePage() {
             description: `Ambulance ${alert.vehicle_number} is within 1km of ${alert.nearby_lights.length} traffic light(s)`,
             duration: 10000,
           });
+          addActivity('emergency_alert', `Emergency: ${alert.vehicle_number} within 1km of ${alert.nearby_lights.length} traffic light(s)`, 'critical');
         });
 
-        // Keep only recent alerts (last 60 seconds for debugging)
+        // Keep only recent alerts (last 10 seconds)
         const recentAlerts = [...newAlerts, ...prev].filter(alert => 
-          Date.now() - new Date(alert.timestamp).getTime() < 60000
+          Date.now() - new Date(alert.timestamp).getTime() < 10000
         );
         
         console.log('📝 Updated alerts:', recentAlerts);
@@ -163,9 +190,60 @@ export default function HomePage() {
     fetchAmbulances();
     fetchTrafficLights();
 
+    // Set up WebSocket connection
+    const websocket = new WebSocket(`ws://${window.location.hostname}:3000/ws?type=client`);
+    
+    websocket.onopen = () => {
+      console.log('WebSocket connected');
+      setWsConnected(true);
+      setWs(websocket);
+      addActivity('esp32_connected', 'Dashboard connected to server', 'info');
+    };
+
+    websocket.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        console.log('WebSocket message:', data);
+
+        if (data.type === 'connected') {
+          setConnectedESP32s(data.connected_esp32s || []);
+        } else if (data.type === 'esp32_status') {
+          addActivity('ambulance_update', `ESP32 ${data.esp32_id} sent status update`, 'info');
+          setRealTimeStats(prev => ({
+            ...prev,
+            totalUpdates: prev.totalUpdates + 1,
+            lastUpdate: new Date().toISOString()
+          }));
+        } else if (data.type === 'traffic_light_update') {
+          addActivity('light_change', `Traffic light ${data.esp32_id} changed to ${data.command}`, 'warning');
+        } else if (data.type === 'esp32_disconnected') {
+          setConnectedESP32s(prev => prev.filter(id => id !== data.esp32_id));
+          addActivity('esp32_disconnected', `ESP32 ${data.esp32_id} disconnected`, 'warning');
+        }
+      } catch (error) {
+        console.error('Error parsing WebSocket message:', error);
+      }
+    };
+
+    websocket.onclose = () => {
+      console.log('WebSocket disconnected');
+      setWsConnected(false);
+      setWs(null);
+      addActivity('esp32_disconnected', 'Dashboard disconnected from server', 'warning');
+    };
+
+    websocket.onerror = (error) => {
+      console.error('WebSocket error:', error);
+    };
+
     const ambulanceRefreshInterval = setInterval(() => {
       fetchAmbulances();
     }, 3000);
+
+    // Fetch traffic lights more frequently to catch rapid state changes
+    const trafficLightRefreshInterval = setInterval(() => {
+      fetchTrafficLights();
+    }, 2000); // Check every 2 seconds to match backend polling
 
     const interval = setInterval(() => {
       fetchAmbulances();
@@ -175,6 +253,10 @@ export default function HomePage() {
     return () => {
       clearInterval(interval);
       clearInterval(ambulanceRefreshInterval);
+      clearInterval(trafficLightRefreshInterval);
+      if (websocket.readyState === WebSocket.OPEN) {
+        websocket.close();
+      }
     };
   }, []);
 
@@ -214,6 +296,9 @@ export default function HomePage() {
       const response = await fetch('/api/traffic-lights');
       const data = await response.json();
       if (data.traffic_lights) {
+        console.log(`🚦 Fetched ${data.traffic_lights.length} traffic lights from API:`, 
+          data.traffic_lights.map((l: any) => ({ id: l.id, name: l.name, esp32_id: l.esp32_id, state: l.current_state }))
+        );
         setTrafficLights(data.traffic_lights);
       }
     } catch (error) {
@@ -261,14 +346,8 @@ export default function HomePage() {
             </p>
           </div>
           <div className="flex items-center gap-4">
-            <Badge variant="outline" className="px-3 py-1">
-              <Activity className="h-4 w-4 mr-2 text-green-500" />
-              {activeAmbulances.length} Active
-            </Badge>
-            <Badge variant="outline" className="px-3 py-1">
-              <Settings className="h-4 w-4 mr-2 text-orange-500" />
-              {greenLights.length} Lights GREEN
-            </Badge>
+            <WebSocketStatus connected={wsConnected} connectedESP32s={connectedESP32s} />
+            <UserMenu />
             <button
               onClick={() => {
                 console.log('🧪 TEST ALERT BUTTON CLICKED');
@@ -289,6 +368,7 @@ export default function HomePage() {
                   }],
                   timestamp: new Date().toISOString()
                 }]);
+                addActivity('emergency_alert', 'Test alert triggered', 'critical');
               }}
               className="bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded text-sm"
             >
@@ -296,6 +376,16 @@ export default function HomePage() {
             </button>
           </div>
         </div>
+
+        {/* Statistics Panel */}
+        <StatisticsPanel 
+          stats={{
+            ...realTimeStats,
+            connectedESP32s: connectedESP32s.length,
+            wsConnected,
+            lightsControlled: trafficLights.length
+          }}
+        />
 
         {/* Emergency Alerts Banner */}
         {emergencyAlerts.length > 0 && (
@@ -363,13 +453,34 @@ export default function HomePage() {
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-3 gap-4 justify-items-center">
+                  {/* Debug: Log traffic lights array */}
+                  {(() => {
+                    console.log('🎨 RENDERING TRAFFIC LIGHTS:', {
+                      count: trafficLights.length,
+                      lights: trafficLights.map(l => ({ id: l.id, name: l.name, esp32: l.esp32_id })),
+                      emergencyAlerts: emergencyAlerts.length
+                    });
+                    return null;
+                  })()}
+                  
                   {trafficLights.map((light) => {
                     // Check if this light has an emergency alert
                     const emergencyAlert = emergencyAlerts.find(alert => 
                       alert.nearby_lights.some(nearbyLight => nearbyLight.id === light.id)
                     );
-                    const isEmergency = emergencyAlert !== undefined;
+                    const isEmergency = light.current_state === 'GREEN';
                     const ambulanceInfo = emergencyAlert?.nearby_lights.find(l => l.id === light.id);
+
+                    // Debug: Log what we're rendering
+                    console.log(`🚦 Rendering traffic light:`, {
+                      id: light.id,
+                      name: light.name,
+                      esp32_id: light.esp32_id,
+                      current_state: light.current_state,
+                      isEmergency,
+                      hasAlert: !!emergencyAlert,
+                      ambulanceDistance: ambulanceInfo?.distance
+                    });
 
                     return (
                       <TrafficLightUI
@@ -377,7 +488,7 @@ export default function HomePage() {
                         id={light.id}
                         name={light.name}
                         esp32_id={light.esp32_id}
-                        current_state={isEmergency ? 'green' : light.current_state}
+                        current_state={light.current_state}
                         isEmergency={isEmergency}
                         ambulanceDistance={ambulanceInfo?.distance}
                         vehicleNumber={emergencyAlert?.vehicle_number}
@@ -391,6 +502,9 @@ export default function HomePage() {
 
           {/* Side Panel */}
           <div className="space-y-6">
+            
+            {/* Activity Feed */}
+            <ActivityFeed activities={activities} />
             
             {/* Ambulances Section */}
             <Card>

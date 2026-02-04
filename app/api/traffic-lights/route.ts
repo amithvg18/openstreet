@@ -11,7 +11,7 @@ export async function GET() {
     const { data, error } = await supabaseServer
       .from('traffic_lights')
       .select('*')
-      .order('created_at', { ascending: true });
+      .order('name', { ascending: true });
 
     if (error) {
       console.error('❌ Database error fetching traffic lights:', error);

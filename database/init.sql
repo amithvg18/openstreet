@@ -1,5 +1,15 @@
 -- Create tables for the Emergency Traffic Control System
 
+-- Profiles table for user authentication with vehicle details
+CREATE TABLE profiles (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    email TEXT UNIQUE NOT NULL,
+    vehicle_id TEXT UNIQUE,
+    vehicle_type TEXT CHECK (vehicle_type IN ('ambulance', 'firetruck', 'navigation_details')),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
 -- Traffic Lights table
 CREATE TABLE traffic_lights (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -39,11 +49,11 @@ CREATE TABLE control_events (
 -- Insert sample data
 INSERT INTO traffic_lights (name, esp32_id, latitude, longitude, proximity_radius)
 VALUES 
-    ('MG Road Signal', 'ESP32-001', 12.9716, 77.5946, 100),
-    ('Brigade Road Signal', 'ESP32-002', 12.9719, 77.6068, 100),
-    ('Residency Road Signal', 'ESP32-003', 12.9697, 77.6099, 100);
+    ('Pala Gate', 'ESP32-001', 9.6897, 76.6331, 100),
+    ('Pala Junction', 'ESP32-002', 9.7093, 76.6661, 100),
+    ('Kottayam Signal', 'ESP32-003', 9.5916, 76.5221, 100);
 
 INSERT INTO ambulances (vehicle_number, status)
 VALUES 
-    ('KA-01-EM-1234', 'active'),
-    ('KA-01-EM-5678', 'inactive');
+    ('Ambulance-01', 'active'),
+    ('KL-01-EM-1234', 'inactive');

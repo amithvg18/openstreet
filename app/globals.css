@@ -72,6 +72,25 @@
   }
 }
 
+/* Leaflet Routing Machine Customization */
+.leaflet-routing-container {
+  display: none !important;
+}
+
+.leaflet-routing-alt {
+  display: none !important;
+}
+
+/* Custom routing line styling */
+.leaflet-routing-container-hide {
+  display: none !important;
+}
+
+/* Ensure routing line appears above other elements */
+.leaflet-overlay-pane svg {
+  z-index: 400;
+}
+
 @layer base {
   * {
     @apply border-border;
